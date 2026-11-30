@@ -12,6 +12,7 @@ import time
 try:
     import rclpy
     from rclpy.node import Node
+    from rclpy.signals import SignalHandlerOptions
     from std_msgs.msg import String
     HAS_ROS = True
 except ImportError:  # ROS 2가 없는 PC
@@ -21,14 +22,19 @@ except ImportError:  # ROS 2가 없는 PC
 class TopicPublisher:
     """dict를 JSON으로 바꿔서 토픽에 보낸다. ROS가 없으면 print."""
 
-    def __init__(self, topic, node_name="xiao_vision"):
+    _open = 0  # 지금 열려 있는 발행기 수 (마지막 하나가 닫힐 때 ROS를 끈다)
+
+    def __init__(self, topic, node_name=None):
         self.topic = topic
         self.node = None
         self.pub = None
         if HAS_ROS:
             if not rclpy.ok():
-                rclpy.init()
-            self.node = Node(node_name)
+                # Ctrl+C 처리는 stream_viewer가 한다 (ROS가 먼저 끊어 버리면 마지막 stopped 알림을 못 보냄)
+                rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+            # 노드 이름은 토픽마다 다르게 (/camera/status → xiao_camera_status)
+            self.node = Node(node_name or "xiao" + topic.replace("/", "_"))
+            TopicPublisher._open += 1
             self.pub = self.node.create_publisher(String, topic, 10)
             print(f"[ROS 2] {topic} 발행 시작")
         else:
@@ -45,5 +51,7 @@ class TopicPublisher:
     def close(self):
         if self.node is not None:
             self.node.destroy_node()
-            if rclpy.ok():
+            self.node = None
+            TopicPublisher._open -= 1
+            if TopicPublisher._open == 0 and rclpy.ok():
                 rclpy.shutdown()

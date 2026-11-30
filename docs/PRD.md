@@ -68,9 +68,8 @@
 - PC에서는 `cv2.VideoCapture(주소)`로 연다. 개발 중에는 웹캠(`0`)을 쓴다.
 
 ### 5.2 `/vision/detection` (동민 → 민혁)
-⚠️ 메시지 타입 미정. 아래는 제안이다.
-
-- **제안:** 처음에는 `std_msgs/String`에 JSON을 담는다. 커스텀 메시지를 만들지 않아도 돼서 빠르다. 시간이 남으면 `vision_msgs/Detection2D`로 바꾼다.
+- **구현됨 (11/30):** `std_msgs/String`에 JSON. `stream_viewer.py --detect --ros`가 발행한다. 커스텀 메시지를 만들지 않아도 돼서 빠르다. 시간이 남으면 `vision_msgs/Detection2D`로 바꾼다.
+- 탐지 모델: YOLO (`yolo26n`, Ultralytics). COCO 클래스 0번(person)만 사용, 신뢰도 0.5 이상.
 
 ```json
 {
@@ -87,7 +86,7 @@
 |---|---|
 | `x`, `y` | 박스 중심 좌표. 화면 크기로 나눈 0~1 값 (해상도가 바뀌어도 그대로 쓰도록) |
 | `direction` | `x < 0.33` → `left`, `x > 0.67` → `right`, 나머지 → `center` |
-| 발행 조건 | 사람이 탐지된 프레임만. 여러 명이면 신뢰도가 가장 높은 1명 ⚠️ |
+| 발행 조건 | 사람이 탐지된 프레임마다. 여러 명이면 신뢰도가 가장 높은 1명. 사람이 없으면 발행하지 않는다 |
 
 ### 5.3 `/camera/status`, `/camera/command` (선택)
 - `/camera/status` (동민 → 민혁): `std_msgs/String`에 JSON. PC 프로그램이 1초마다 발행 (`stream_viewer.py --ros`)

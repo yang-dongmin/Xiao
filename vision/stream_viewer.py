@@ -5,10 +5,13 @@
     python stream_viewer.py http://<보드IP>:81/stream         # XIAO 스트림
     python stream_viewer.py http://<보드IP>:81/stream --rotate 90   # 영상이 누워 있을 때
     python stream_viewer.py http://<보드IP>:81/stream --ros         # 상태를 /camera/status로 발행
+    python stream_viewer.py 1 --detect                              # 사람 탐지 + 방향 표시
+    python stream_viewer.py http://<보드IP>:81/stream --detect --ros  # + /vision/detection 발행
 
 q를 누르면 종료.
 """
 import argparse
+import signal
 import sys
 import time
 
@@ -35,6 +38,12 @@ def parse_args():
                    help="시계 방향 회전 각도 (0, 90, 180, 270)")
     p.add_argument("--ros", action="store_true",
                    help="1초마다 /camera/status 토픽으로 상태(연결 여부, FPS, 해상도) 발행")
+    p.add_argument("--detect", action="store_true",
+                   help="YOLO로 사람 탐지 + 방향 표시 (--ros와 같이 쓰면 /vision/detection 발행)")
+    p.add_argument("--conf", type=float, default=0.5,
+                   help="사람으로 인정할 최소 신뢰도 (기본 0.5)")
+    p.add_argument("--device", default=None,
+                   help="YOLO 실행 장치: cpu, mps(맥 GPU), cuda (기본: 자동)")
     return p.parse_args()
 
 
@@ -62,7 +71,14 @@ def main():
         sys.exit(f"영상을 열 수 없습니다: {args.source}")
     print(f"연결됨: {args.source}  (q = 종료)")
 
+    detector = None
+    if args.detect:
+        from detector import PersonDetector, to_message  # ultralytics는 --detect일 때만 필요
+        print("YOLO 모델 불러오는 중...")
+        detector = PersonDetector(conf=args.conf, device=args.device)
+
     status_pub = TopicPublisher("/camera/status") if args.ros else None
+    detect_pub = TopicPublisher("/vision/detection") if (args.ros and detector) else None
     last_status = 0.0
 
     def send_status(state, frame=None):
@@ -79,7 +95,17 @@ def main():
     fps = 0.0
     prev = None  # 직전 사진이 도착한 시각
 
-    while True:
+    # Ctrl+C를 눌러도 바로 에러로 끊기지 않고, 반복문을 끝낸 뒤 정리(stopped 알림, 창 닫기)까지 하게 한다
+    stop = False
+
+    def on_ctrl_c(*_):
+        nonlocal stop
+        stop = True
+        print("\nCtrl+C — 종료합니다")
+
+    signal.signal(signal.SIGINT, on_ctrl_c)
+
+    while not stop:
         ok, frame = cap.read()
 
         if not ok:
@@ -109,6 +135,13 @@ def main():
         if rotation is not None:
             frame = cv2.rotate(frame, rotation)
 
+        if detector is not None:
+            people = detector.detect(frame)
+            detector.draw(frame, people)
+            # 사람이 보인 프레임만, 신뢰도가 가장 높은 1명을 발행 (PRD 5.2)
+            if people and detect_pub is not None:
+                detect_pub.publish(to_message(people[0]))
+
         send_status("streaming", frame)
         draw_info(frame, fps)
         cv2.imshow("stream", frame)
@@ -121,6 +154,8 @@ def main():
         last_status = 0.0
         send_status("stopped")
         status_pub.close()
+    if detect_pub is not None:
+        detect_pub.close()
 
 
 if __name__ == "__main__":
