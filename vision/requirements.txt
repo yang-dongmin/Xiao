@@ -1,1 +1,2 @@
 opencv-python
+ultralytics   # 사람 탐지(YOLO), --detect를 쓸 때만 필요
